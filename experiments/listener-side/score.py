@@ -93,7 +93,17 @@ def to_date(tag, t):
 
 def from_date(tag, t):
     t = t - CLOCK[tag][0]
-    return t + LOST if tag == "091a" and t + LOST < SKIP_091A else t
+    if tag == "091a" and t < SKIP_091A:
+        return t + LOST if t < SKIP_091A - LOST else None
+    return t
+
+
+def from_date_with_skip(tag, t, skip, inverse=from_date):
+    """Inverse of the 078c sensitivity clock, whose jump is after 16346."""
+    local = inverse(tag, t)
+    if tag == "078c" and local > 16346:
+        return local - skip if local > 16346 + skip else None
+    return local
 
 
 def cases(data, tags, count, outcome=True):
@@ -124,12 +134,19 @@ def cases(data, tags, count, outcome=True):
         if t1 < 65 or not tags[a].covers(t5):
             count["- caller's record too short"] += 1
             continue
-        count["caller codas"] += 1
         own = tags[a].state(t1 - 1)
+        if own is None:
+            count["- caller state unavailable"] += 1
+            continue
+        count["caller codas"] += 1
         for b in sorted(CLOCK):
             if b[:3] != a[:3] or b == a:
                 continue
-            s = tags[b].state(from_date(b, to_date(a, t1)) - 1)
+            local = from_date(b, to_date(a, t1))
+            if local is None:
+                count["- companion clock gap"] += 1
+                continue
+            s = tags[b].state(local - 1)
             if s is None:
                 count["- companion's tag not on"] += 1
                 continue
